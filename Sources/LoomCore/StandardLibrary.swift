@@ -853,6 +853,7 @@ enum LoomFormatters {
             f.numberFormatter.maximumFractionDigits = 1
             return f
         }
+        formatter.unitStyle = scaled.exponent == 0 ? .long : .medium
         return formatter.string(from: measurement)
     }
 
