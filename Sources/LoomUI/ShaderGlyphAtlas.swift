@@ -1,6 +1,5 @@
 import Foundation
 import LoomGeometry
-import CoreText
 import LoomCore
 
 struct LoomGlyphOutlineCell {
@@ -12,23 +11,7 @@ struct LoomGlyphOutlineCell {
 
     init?(glyph: String, font: LoomFont, scale: CGFloat) {
         let label = LoomCoreTextBackend.Label(glyph, font: font)
-        let advance = label.size.width
-        let line = label.line
-        let path = CGMutablePath()
-        for case let run as CTRun in CTLineGetGlyphRuns(line) as NSArray {
-            let count = CTRunGetGlyphCount(run)
-            guard count > 0, let runFont = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
-            let ctFont = runFont as! CTFont
-            var glyphs = [CGGlyph](repeating: 0, count: count)
-            var positions = [CGPoint](repeating: .zero, count: count)
-            CTRunGetGlyphs(run, CFRange(location: 0, length: count), &glyphs)
-            CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
-            for i in 0..<count {
-                if let outline = CTFontCreatePathForGlyph(ctFont, glyphs[i], nil) {
-                    path.addPath(outline, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: positions[i].x - advance / 2, ty: -positions[i].y))
-                }
-            }
-        }
+        let path = LoomCoreTextBackend.outline(of: label.line, centeredIn: label.size.width)
         guard !path.isEmpty else { return nil }
         let ink = path.boundingBoxOfPath.insetBy(dx: -2 / scale, dy: -2 / scale)
         rect = CGRect(x: floor(ink.minX * scale) / scale, y: floor(ink.minY * scale) / scale,
@@ -43,7 +26,7 @@ struct LoomGlyphOutlineCell {
 @dynamicMemberLookup
 struct LoomGlyphAtlasLayout {
     let glyphs: [String]
-    let lines: [CTLine]
+    let lines: [LoomShapedLine]
     let outlines: [LoomGlyphOutlineCell]
     let grid: LoomGlyphAtlasGrid
 
@@ -64,13 +47,11 @@ struct LoomGlyphAtlasLayout {
     init?(glyphs: [String], font: LoomFont, scale rawScale: CGFloat) {
         guard !glyphs.isEmpty, let scale = LoomGlyphAtlasGrid.scale(rawScale) else { return nil }
         var minX: CGFloat = 0, maxX: CGFloat = 0, minY: CGFloat = 0, maxY: CGFloat = 0
-        var lines: [CTLine] = []
+        var lines: [LoomShapedLine] = []
         lines.reserveCapacity(glyphs.count)
         for glyph in glyphs {
             let line = LoomCoreTextBackend.line(glyph, font: font, ink: .white)
-            var ascent: CGFloat = 0, descent: CGFloat = 0
-            let advance = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
-            let ink = CTLineGetImageBounds(line, nil)
+            let (advance, ascent, descent, ink) = LoomCoreTextBackend.extents(of: line)
             minX = min(minX, ink.isNull ? 0 : ink.minX)
             maxX = max(maxX, advance, ink.isNull ? 0 : ink.maxX)
             minY = min(minY, -descent, ink.isNull ? 0 : ink.minY)
@@ -117,7 +98,7 @@ struct LoomGlyphAtlasLayout {
         for (i, line) in lines.enumerated() {
             let (x, y) = grid.origin(of: i)
             ctx.textPosition = CGPoint(x: CGFloat(x) / grid.scale, y: CGFloat(grid.pixelHeight - y) / grid.scale)
-            CTLineDraw(line, ctx)
+            LoomCoreTextBackend.draw(line, in: ctx)
         }
         return ctx.makeImage()
     }

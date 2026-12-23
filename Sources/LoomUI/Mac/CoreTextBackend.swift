@@ -1311,3 +1311,32 @@ extension TextBox {
         return out
     }
 }
+
+extension LoomCoreTextBackend {
+    static func outline(of line: CTLine, centeredIn advance: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        for case let run as CTRun in CTLineGetGlyphRuns(line) as NSArray {
+            let count = CTRunGetGlyphCount(run)
+            guard count > 0, let runFont = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] else { continue }
+            let ctFont = runFont as! CTFont
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: count), &glyphs)
+            CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
+            for i in 0..<count {
+                if let outline = CTFontCreatePathForGlyph(ctFont, glyphs[i], nil) {
+                    path.addPath(outline, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: positions[i].x - advance / 2, ty: -positions[i].y))
+                }
+            }
+        }
+        return path
+    }
+
+    static func extents(of line: CTLine) -> (advance: CGFloat, ascent: CGFloat, descent: CGFloat, ink: CGRect) {
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        let advance = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
+        return (advance, ascent, descent, CTLineGetImageBounds(line, nil))
+    }
+
+    static func draw(_ line: CTLine, in context: CGContext) { CTLineDraw(line, context) }
+}
